@@ -1,0 +1,23 @@
+# Tutanak yazan yerel yapay zekayı gerçek modelle, örnek (uydurma) notlarla dener. Kurulum dosyası üretmez.
+name: Yapay zeka denemesi
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  dene:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: anot6003/pdr-asistani-uygulama
+          token: ${{ secrets.KOD_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Bağımlılıklar
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev cmake clang >/dev/null
+          mkdir -p dist && echo '<html></html>' > dist/index.html
+      - name: Model
+        run: curl -sSL -o model.gguf "$(grep -A1 'MODEL_ADRESI' src-tauri/src/yapayzeka.rs | grep -o 'https://[^"]*')"
+      - name: Dene
+        working-directory: src-tauri
+        run: PDR_MODEL=$GITHUB_WORKSPACE/model.gguf cargo test --release --lib -- --ignored --nocapture yerel_model
