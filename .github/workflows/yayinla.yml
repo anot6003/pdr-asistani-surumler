@@ -92,7 +92,7 @@ jobs:
           releaseId: ${{ needs.surum-ac.outputs.id }}
           releaseDraft: true
           updaterJsonPreferNsis: true
-          args: ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          args: ${{ matrix.args }}
 
   yayinla:
     needs: [surum-ac, masaustu]
