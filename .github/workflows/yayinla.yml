@@ -46,7 +46,7 @@ jobs:
           GOVDE="${NOTLAR:-PDR Asistanı $SURUM}"
           GOVDE="$GOVDE
 
-          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64) · Pardus: .deb · Android: .apk"
+          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64)"
           ID=$(gh api -X POST repos/$SURUM_DEPOSU/releases -f tag_name="v$SURUM" -f name="PDR Asistanı $SURUM" -f body="$GOVDE" -F draft=true --jq .id)
           echo "id=$ID" >> "$GITHUB_OUTPUT"
 
@@ -57,7 +57,6 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, args: "--bundles nsis,msi" }
-          - { os: ubuntu-22.04, args: "--bundles deb,appimage" }
           - { os: macos-latest, args: "--target aarch64-apple-darwin --bundles app,dmg", hedef: aarch64-apple-darwin }
           - { os: macos-latest, args: "--target x86_64-apple-darwin --bundles app,dmg", hedef: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
@@ -95,45 +94,8 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
-  android:
-    needs: surum-ac
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: anot6003/pdr-asistani-uygulama
-          token: ${{ secrets.KOD_TOKEN }}
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
-      - run: npm ci
-      - name: Sürüm numarasını yaz
-        env: { SURUM: "${{ inputs.surum }}" }
-        run: |
-          node -e 'const f="src-tauri/tauri.conf.json",fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.version=process.env.SURUM;fs.writeFileSync(f,JSON.stringify(c,null,2))'
-      - name: APK derle
-        run: |
-          export NDK_HOME=$ANDROID_NDK_LATEST_HOME
-          npx tauri android init --ci
-          npx tauri icon tasarim/simge.png -o src-tauri/icons
-          npx tauri android build --apk --debug
-      - name: Sürüme ekle
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SURUM: ${{ inputs.surum }}
-        run: |
-          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
-          AD="PDR-Asistani_${SURUM}_android.apk"
-          cp "$APK" "$AD"
-          gh api -X POST "https://uploads.github.com/repos/$SURUM_DEPOSU/releases/${{ needs.surum-ac.outputs.id }}/assets?name=$AD" \
-            -H "Content-Type: application/vnd.android.package-archive" --input "$AD" --jq .name
-
   yayinla:
-    needs: [surum-ac, masaustu, android]
+    needs: [surum-ac, masaustu]
     if: ${{ !cancelled() && needs.masaustu.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:
