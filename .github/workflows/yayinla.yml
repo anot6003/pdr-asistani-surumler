@@ -1,0 +1,142 @@
+# Yeni sürüm yayınlar: gizli kod deposunu (anot6003/pdr-asistani-uygulama) alıp derler,
+# imzalar ve bu deponun "Releases" bölümüne koyar. Açık depoda derleme ücretsizdir;
+# kod yalnızca derleme makinesine indirilir, bu depoya yazılmaz.
+# Kurulu programlar (Windows, macOS) güncellemeyi buradaki latest.json'dan bulur.
+# Elle: Actions > "Yeni sürüm yayınla" > Run workflow > sürüm numarası (ör. 0.2.1).
+# Gerekli gizli değerler (bu depoda Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY  güncelleme imza anahtarı
+#   KOD_TOKEN                  gizli kod deposunu okuyabilen erişim anahtarı
+name: Yeni sürüm yayınla
+
+on:
+  workflow_dispatch:
+    inputs:
+      surum:
+        description: "Sürüm numarası (ör. 0.2.1) — her yayında büyümeli"
+        required: true
+      notlar:
+        description: "Bu sürümde neler var (kısa)"
+        required: false
+        default: ""
+
+env:
+  SURUM_DEPOSU: ${{ github.repository }}
+  KOD_DEPOSU: anot6003/pdr-asistani-uygulama
+
+permissions:
+  contents: write
+
+jobs:
+  surum-ac:
+    runs-on: ubuntu-22.04
+    outputs:
+      id: ${{ steps.ac.outputs.id }}
+    steps:
+      - id: ac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SURUM: ${{ inputs.surum }}
+          NOTLAR: ${{ inputs.notlar }}
+          IMZA: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          KOD: ${{ secrets.KOD_TOKEN }}
+        run: |
+          [ -n "$KOD" ] || { echo "::error::KOD_TOKEN gizli değeri eksik (Settings > Secrets and variables > Actions)"; exit 1; }
+          [ -n "$IMZA" ] || { echo "::error::TAURI_SIGNING_PRIVATE_KEY gizli değeri eksik"; exit 1; }
+          echo "$SURUM" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Sürüm 0.2.1 biçiminde olmalı"; exit 1; }
+          GOVDE="${NOTLAR:-PDR Asistanı $SURUM}"
+          GOVDE="$GOVDE
+
+          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64) · Pardus: .deb · Android: .apk"
+          ID=$(gh api -X POST repos/$SURUM_DEPOSU/releases -f tag_name="v$SURUM" -f name="PDR Asistanı $SURUM" -f body="$GOVDE" -F draft=true --jq .id)
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+  masaustu:
+    needs: surum-ac
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, args: "--bundles nsis,msi" }
+          - { os: ubuntu-22.04, args: "--bundles deb,appimage" }
+          - { os: macos-latest, args: "--target aarch64-apple-darwin --bundles app,dmg", hedef: aarch64-apple-darwin }
+          - { os: macos-latest, args: "--target x86_64-apple-darwin --bundles app,dmg", hedef: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: anot6003/pdr-asistani-uygulama
+          token: ${{ secrets.KOD_TOKEN }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.hedef || '' }}
+      - name: Linux bağımlılıkları
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: npm ci
+      - name: Sürüm numarasını yaz
+        shell: bash
+        env: { SURUM: "${{ inputs.surum }}" }
+        run: |
+          node -e 'const f="src-tauri/tauri.conf.json",fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.version=process.env.SURUM;fs.writeFileSync(f,JSON.stringify(c,null,2))'
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        with:
+          releaseId: ${{ needs.surum-ac.outputs.id }}
+          releaseDraft: true
+          updaterJsonPreferNsis: true
+          args: ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+  android:
+    needs: surum-ac
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: anot6003/pdr-asistani-uygulama
+          token: ${{ secrets.KOD_TOKEN }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - run: npm ci
+      - name: Sürüm numarasını yaz
+        env: { SURUM: "${{ inputs.surum }}" }
+        run: |
+          node -e 'const f="src-tauri/tauri.conf.json",fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.version=process.env.SURUM;fs.writeFileSync(f,JSON.stringify(c,null,2))'
+      - name: APK derle
+        run: |
+          export NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          npx tauri android init --ci
+          npx tauri icon tasarim/simge.png -o src-tauri/icons
+          npx tauri android build --apk --debug
+      - name: Sürüme ekle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SURUM: ${{ inputs.surum }}
+        run: |
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          AD="PDR-Asistani_${SURUM}_android.apk"
+          cp "$APK" "$AD"
+          gh api -X POST "https://uploads.github.com/repos/$SURUM_DEPOSU/releases/${{ needs.surum-ac.outputs.id }}/assets?name=$AD" \
+            -H "Content-Type: application/vnd.android.package-archive" --input "$AD" --jq .name
+
+  yayinla:
+    needs: [surum-ac, masaustu, android]
+    if: ${{ !cancelled() && needs.masaustu.result == 'success' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Taslağı yayınla
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh api -X PATCH repos/$SURUM_DEPOSU/releases/${{ needs.surum-ac.outputs.id }} -F draft=false -F make_latest=true
