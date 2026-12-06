@@ -37,11 +37,16 @@ jobs:
         run: |
           node -e 'const f="src-tauri/tauri.conf.json",fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.version=process.env.SURUM;fs.writeFileSync(f,JSON.stringify(c,null,2))'
       - name: APK derle
+        # Yalnız 64 bit ARM (bugünkü telefonların hepsi) ve hata ayıklama bilgisi olmadan: dosya çok küçülür
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_DEV_OPT_LEVEL: "s"
+          CARGO_PROFILE_DEV_STRIP: "true"
         run: |
           export NDK_HOME=$ANDROID_NDK_LATEST_HOME
           npx tauri android init --ci
           npx tauri icon tasarim/simge.png -o src-tauri/icons
-          npx tauri android build --apk --debug
+          npx tauri android build --apk --debug --target aarch64
       - name: Sürüme ekle
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,5 +56,8 @@ jobs:
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
           AD="PDR-Asistani_${SURUM}_android.apk"
           cp "$APK" "$AD"
+          ls -lh "$AD"
+          ESKI=$(gh api "repos/$SURUM_DEPOSU/releases/$ID/assets" --jq ".[] | select(.name==\"$AD\") | .id")
+          [ -n "$ESKI" ] && gh api -X DELETE "repos/$SURUM_DEPOSU/releases/assets/$ESKI"
           gh api -X POST "https://uploads.github.com/repos/$SURUM_DEPOSU/releases/$ID/assets?name=$AD" \
             -H "Content-Type: application/vnd.android.package-archive" --input "$AD" --jq .name
