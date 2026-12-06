@@ -1,0 +1,55 @@
+# Android APK derler ve var olan bir sürümün (ör. v0.2.13) dosyalarına ekler.
+# Elle: Actions > "Android APK" > Run workflow > sürüm numarası.
+# Telefonda otomatik güncelleme yoktur; yeni APK elle kurulur.
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      surum:
+        description: "APK'nın ekleneceği sürüm (ör. 0.2.13); o sürüm önceden yayınlanmış olmalı"
+        required: true
+
+env:
+  SURUM_DEPOSU: ${{ github.repository }}
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: anot6003/pdr-asistani-uygulama
+          token: ${{ secrets.KOD_TOKEN }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - run: npm ci
+      - name: Sürüm numarasını yaz
+        env: { SURUM: "${{ inputs.surum }}" }
+        run: |
+          node -e 'const f="src-tauri/tauri.conf.json",fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.version=process.env.SURUM;fs.writeFileSync(f,JSON.stringify(c,null,2))'
+      - name: APK derle
+        run: |
+          export NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          npx tauri android init --ci
+          npx tauri icon tasarim/simge.png -o src-tauri/icons
+          npx tauri android build --apk --debug
+      - name: Sürüme ekle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SURUM: ${{ inputs.surum }}
+        run: |
+          ID=$(gh api "repos/$SURUM_DEPOSU/releases/tags/v$SURUM" --jq .id)
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          AD="PDR-Asistani_${SURUM}_android.apk"
+          cp "$APK" "$AD"
+          gh api -X POST "https://uploads.github.com/repos/$SURUM_DEPOSU/releases/$ID/assets?name=$AD" \
+            -H "Content-Type: application/vnd.android.package-archive" --input "$AD" --jq .name
