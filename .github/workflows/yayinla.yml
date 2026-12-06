@@ -46,7 +46,7 @@ jobs:
           GOVDE="${NOTLAR:-PDR Asistanı $SURUM}"
           GOVDE="$GOVDE
 
-          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64)"
+          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64) · Android: .apk"
           ID=$(gh api -X POST repos/$SURUM_DEPOSU/releases -f tag_name="v$SURUM" -f name="PDR Asistanı $SURUM" -f body="$GOVDE" -F draft=true --jq .id)
           echo "id=$ID" >> "$GITHUB_OUTPUT"
 
@@ -94,8 +94,17 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
+  # Android APK (aynı sürüme eklenir); başarısız olsa da masaüstü sürümü yayınlanır
+  android:
+    needs: surum-ac
+    uses: ./.github/workflows/android.yml
+    with:
+      surum: ${{ inputs.surum }}
+      surum_id: ${{ needs.surum-ac.outputs.id }}
+    secrets: inherit
+
   yayinla:
-    needs: [surum-ac, masaustu]
+    needs: [surum-ac, masaustu, android]
     if: ${{ !cancelled() && needs.masaustu.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:

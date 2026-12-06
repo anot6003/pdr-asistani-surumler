@@ -1,14 +1,20 @@
-# Android APK derler ve var olan bir sürümün (ör. v0.2.13) dosyalarına ekler.
-# Elle: Actions > "Android APK" > Run workflow > sürüm numarası.
-# Telefonda otomatik güncelleme yoktur; yeni APK elle kurulur.
+# Android APK derler ve bir sürümün dosyalarına ekler (ör. v0.2.14).
+# "Yeni sürüm yayınla" bunu kendisi çağırır; elle de çalıştırılabilir:
+# Actions > "Android APK" > Run workflow > sürüm numarası (o sürüm yayınlanmış olmalı).
+# İmza anahtarı TAURI_SIGNING_PRIVATE_KEY'den türetilir (.github/betikler/android_imza.py),
+# böylece her yeni APK eskisinin üzerine kurulur ve telefondaki kayıtlar korunur.
 name: Android APK
 
 on:
   workflow_dispatch:
     inputs:
       surum:
-        description: "APK'nın ekleneceği sürüm (ör. 0.2.13); o sürüm önceden yayınlanmış olmalı"
+        description: "APK'nın ekleneceği sürüm (ör. 0.2.14)"
         required: true
+  workflow_call:
+    inputs:
+      surum: { type: string, required: true }
+      surum_id: { type: string, required: false, default: "" }
 
 env:
   SURUM_DEPOSU: ${{ github.repository }}
@@ -21,43 +27,75 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with: { path: surumler }
+      - uses: actions/checkout@v4
         with:
           repository: anot6003/pdr-asistani-uygulama
           token: ${{ secrets.KOD_TOKEN }}
+          path: kod
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
-      - run: npm ci
+          targets: aarch64-linux-android
+      - name: İmza anahtarını hazırla
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          pip install -q pycryptodome cryptography
+          P=$(python surumler/.github/betikler/android_imza.py "$RUNNER_TEMP/imza.p12")
+          echo "::add-mask::$P"
+          echo "ANDROID_IMZA_DOSYASI=$RUNNER_TEMP/imza.p12" >> "$GITHUB_ENV"
+          echo "ANDROID_IMZA_PAROLASI=$P" >> "$GITHUB_ENV"
       - name: Sürüm numarasını yaz
+        working-directory: kod
         env: { SURUM: "${{ inputs.surum }}" }
         run: |
+          npm ci
           node -e 'const f="src-tauri/tauri.conf.json",fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.version=process.env.SURUM;fs.writeFileSync(f,JSON.stringify(c,null,2))'
-      - name: APK derle
-        # Yalnız 64 bit ARM (bugünkü telefonların hepsi) ve hata ayıklama bilgisi olmadan: dosya çok küçülür
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_DEV_OPT_LEVEL: "s"
-          CARGO_PROFILE_DEV_STRIP: "true"
+      - name: APK derle (yalnız 64 bit ARM, imzalı)
+        working-directory: kod
         run: |
           export NDK_HOME=$ANDROID_NDK_LATEST_HOME
           npx tauri android init --ci
           npx tauri icon tasarim/simge.png -o src-tauri/icons
-          npx tauri android build --apk --debug --target aarch64
+          python - <<'PY'
+          import re
+          p = "src-tauri/gen/android/app/build.gradle.kts"
+          s = open(p).read()
+          imza = '''    signingConfigs {
+                  create("release") {
+                      storeFile = file(System.getenv("ANDROID_IMZA_DOSYASI"))
+                      storeType = "pkcs12"
+                      storePassword = System.getenv("ANDROID_IMZA_PAROLASI")
+                      keyAlias = "pdr"
+                      keyPassword = System.getenv("ANDROID_IMZA_PAROLASI")
+                  }
+              }
+              buildTypes {'''
+          assert "buildTypes {" in s and 'getByName("release") {' in s, s
+          s = s.replace("    buildTypes {", imza, 1)
+          s = s.replace('getByName("release") {', 'getByName("release") {\n            signingConfig = signingConfigs.getByName("release")', 1)
+          open(p, "w").write(s)
+          PY
+          npx tauri android build --apk --target aarch64
       - name: Sürüme ekle
+        working-directory: kod
         env:
           GH_TOKEN: ${{ github.token }}
           SURUM: ${{ inputs.surum }}
+          SURUM_ID: ${{ inputs.surum_id }}
         run: |
-          ID=$(gh api "repos/$SURUM_DEPOSU/releases/tags/v$SURUM" --jq .id)
-          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          ID="${SURUM_ID:-$(gh api "repos/$SURUM_DEPOSU/releases/tags/v$SURUM" --jq .id)}"
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
           AD="PDR-Asistani_${SURUM}_android.apk"
           cp "$APK" "$AD"
           ls -lh "$AD"
           ESKI=$(gh api "repos/$SURUM_DEPOSU/releases/$ID/assets" --jq ".[] | select(.name==\"$AD\") | .id")
-          [ -n "$ESKI" ] && gh api -X DELETE "repos/$SURUM_DEPOSU/releases/assets/$ESKI"
+          if [ -n "$ESKI" ]; then gh api -X DELETE "repos/$SURUM_DEPOSU/releases/assets/$ESKI"; fi
           gh api -X POST "https://uploads.github.com/repos/$SURUM_DEPOSU/releases/$ID/assets?name=$AD" \
             -H "Content-Type: application/vnd.android.package-archive" --input "$AD" --jq .name
