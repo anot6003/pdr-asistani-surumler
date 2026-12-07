@@ -1,12 +1,4 @@
-# Yeni sürüm yayınlar: gizli kod deposunu (anot6003/pdr-asistani-uygulama) alıp derler,
-# imzalar ve bu deponun "Releases" bölümüne koyar. Açık depoda derleme ücretsizdir;
-# kod yalnızca derleme makinesine indirilir, bu depoya yazılmaz.
-# Kurulu programlar (Windows, macOS) güncellemeyi buradaki latest.json'dan bulur.
-# Elle: Actions > "Yeni sürüm yayınla" > Run workflow > sürüm numarası (ör. 0.2.1).
-# Gerekli gizli değerler (bu depoda Settings > Secrets and variables > Actions):
-#   TAURI_SIGNING_PRIVATE_KEY  güncelleme imza anahtarı
-#   KOD_TOKEN                  gizli kod deposunu okuyabilen erişim anahtarı
-name: Yeni sürüm yayınla
+name: PDR 0.2.23 Intel paketini tamamla
 
 on:
   workflow_dispatch:
@@ -43,11 +35,9 @@ jobs:
           [ -n "$KOD" ] || { echo "::error::KOD_TOKEN gizli değeri eksik (Settings > Secrets and variables > Actions)"; exit 1; }
           [ -n "$IMZA" ] || { echo "::error::TAURI_SIGNING_PRIVATE_KEY gizli değeri eksik"; exit 1; }
           echo "$SURUM" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Sürüm 0.2.1 biçiminde olmalı"; exit 1; }
-          GOVDE="${NOTLAR:-PDR Asistanı $SURUM}"
-          GOVDE="$GOVDE
-
-          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64) · Android: .apk"
-          ID=$(gh api -X POST repos/$SURUM_DEPOSU/releases -f tag_name="v$SURUM" -f name="PDR Asistanı $SURUM" -f body="$GOVDE" -F draft=true --jq .id)
+          [ "$SURUM" = "0.2.23" ] || { echo "Bu iş akışı yalnızca 0.2.23 taslağını tamamlar."; exit 1; }
+          ID=$(gh api --paginate "repos/$SURUM_DEPOSU/releases?per_page=100" | jq -r --arg surum "v$SURUM" '.[] | select(.draft == true and .tag_name == $surum) | .id')
+          echo "$ID" | grep -Eq '^[0-9]+$' || { echo "İmzalı paketlerin yüklendiği tek bir taslak bulunmalı."; exit 1; }
           echo "id=$ID" >> "$GITHUB_OUTPUT"
 
   masaustu:
@@ -56,9 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, args: "--bundles nsis" }
-          - { os: macos-latest, args: "--target aarch64-apple-darwin --bundles app,dmg", hedef: aarch64-apple-darwin }
-          - { os: macos-latest, args: "--target x86_64-apple-darwin --bundles app,dmg", hedef: x86_64-apple-darwin }
+          - { os: macos-15-intel, args: "--target x86_64-apple-darwin --bundles app,dmg", hedef: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -94,17 +82,8 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
-  # Android APK (aynı sürüme eklenir); başarısız olsa da masaüstü sürümü yayınlanır
-  android:
-    needs: surum-ac
-    uses: ./.github/workflows/android.yml
-    with:
-      surum: ${{ inputs.surum }}
-      surum_id: ${{ needs.surum-ac.outputs.id }}
-    secrets: inherit
-
   yayinla:
-    needs: [surum-ac, masaustu, android]
+    needs: [surum-ac, masaustu]
     if: ${{ !cancelled() && needs.masaustu.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:
@@ -116,6 +95,9 @@ jobs:
           NOTLAR: ${{ inputs.notlar }}
         run: |
           gh api "repos/$SURUM_DEPOSU/releases/$ID/assets?per_page=100" > varliklar.json
+          for paket in "PDR.Asistani_${SURUM}_x64-setup.exe" "PDR.Asistani_${SURUM}_aarch64.dmg" "PDR.Asistani_${SURUM}_x64.dmg" "PDR-Asistani_${SURUM}_android.apk"; do
+            jq -e --arg paket "$paket" 'any(.[]; .name == $paket and .size > 0)' varliklar.json > /dev/null || { echo "Paket eksik: $paket"; exit 1; }
+          done
           if jq -e '.[] | select(.name == "latest.json")' varliklar.json > /dev/null; then echo "latest.json zaten var"; exit 0; fi
           python3 - <<'PY'
           import json, os, subprocess, datetime
