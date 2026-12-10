@@ -1,5 +1,5 @@
 # Windows'ta yapay zekâ kapanma düzeltmesini dener (kurulum dosyası üretmez, sürüm yayınlamaz).
-# 1) Programın msvcp140.dll / vcruntime140.dll istemediğini (çalışma zamanının içine gömüldüğünü) denetler.
+# 1) Programın msvcp140.dll / vcruntime140.dll istemediğini denetler (api-ms-win-crt Windows 10 ile gelir, sorun değil).
 # 2) Yerel yapay zekâyı gerçek modelle, uydurma notlarla Windows'ta çalıştırır.
 name: Windows yapay zeka denemesi
 on:
@@ -35,7 +35,7 @@ jobs:
         shell: bash
         run: |
           dumpbin //dependents src-tauri/target/release/pdr-asistani.exe | tee bagimliliklar.txt
-          if grep -iE 'msvcp1|vcruntime1|api-ms-win-crt' bagimliliklar.txt; then echo "::error::Program hâlâ Visual C++ çalışma zamanı DLL'i istiyor"; exit 1; fi
+          if grep -iE 'msvcp1|vcruntime1' bagimliliklar.txt; then echo "::error::Program hâlâ Visual C++ çalışma zamanı DLL'i istiyor"; exit 1; fi
           echo "Tamam: Visual C++ çalışma zamanı programın içinde."
       - name: Model
         shell: bash
