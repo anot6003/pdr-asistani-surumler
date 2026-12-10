@@ -1,0 +1,48 @@
+# Windows'ta yapay zekâ kapanma düzeltmesini dener (kurulum dosyası üretmez, sürüm yayınlamaz).
+# 1) Programın msvcp140.dll / vcruntime140.dll istemediğini (çalışma zamanının içine gömüldüğünü) denetler.
+# 2) Yerel yapay zekâyı gerçek modelle, uydurma notlarla Windows'ta çalıştırır.
+name: Windows yapay zeka denemesi
+on:
+  workflow_dispatch:
+    inputs:
+      dal:
+        description: "Gizli koddaki dal"
+        default: claude/yapay-zeka-kapanma
+  push:
+    branches: [claude/project-thread-g3dest]
+    paths: [.github/workflows/windows-deneme.yml]
+permissions:
+  contents: read
+jobs:
+  dene:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: anot6003/pdr-asistani-uygulama
+          token: ${{ secrets.KOD_TOKEN }}
+          ref: ${{ inputs.dal || 'claude/yapay-zeka-kapanma' }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: npm ci
+      - run: npm run build
+      - name: Programı derle
+        working-directory: src-tauri
+        run: cargo build --release
+      - name: Gerekli DLL'ler (msvcp140 / vcruntime140 olmamalı)
+        shell: bash
+        run: |
+          dumpbin //dependents src-tauri/target/release/pdr-asistani.exe | tee bagimliliklar.txt
+          if grep -iE 'msvcp1|vcruntime1|api-ms-win-crt' bagimliliklar.txt; then echo "::error::Program hâlâ Visual C++ çalışma zamanı DLL'i istiyor"; exit 1; fi
+          echo "Tamam: Visual C++ çalışma zamanı programın içinde."
+      - name: Model
+        shell: bash
+        run: curl -sSfL -o model.gguf https://pub-82ce457df2f54e66a44a75ab530eaab3.r2.dev/google_gemma-3-4b-it-Q4_K_M.gguf
+      - name: Yapay zekâ ile tutanak yaz
+        working-directory: src-tauri
+        shell: bash
+        run: |
+          cargo test --release --lib bellek_denetimi
+          PDR_MODEL=$GITHUB_WORKSPACE/model.gguf cargo test --release --lib -- --ignored --nocapture yerel_model
