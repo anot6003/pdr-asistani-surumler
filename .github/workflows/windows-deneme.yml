@@ -42,7 +42,9 @@ jobs:
         run: curl -sSfL -o model.gguf https://pub-82ce457df2f54e66a44a75ab530eaab3.r2.dev/google_gemma-3-4b-it-Q4_K_M.gguf
       - name: Yapay zekâ ile tutanak yaz
         working-directory: src-tauri
-        shell: bash
+        shell: pwsh
         run: |
           cargo test --release --lib bellek_denetimi
-          PDR_MODEL=$GITHUB_WORKSPACE/model.gguf cargo test --release --lib -- --ignored --nocapture yerel_model
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:PDR_MODEL = "$env:GITHUB_WORKSPACE\model.gguf"
+          cargo test --release --lib -- --ignored --nocapture yerel_model
