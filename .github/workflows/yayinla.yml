@@ -3,6 +3,7 @@
 # kod yalnızca derleme makinesine indirilir, bu depoya yazılmaz.
 # Kurulu programlar (Windows, macOS) güncellemeyi buradaki latest.json'dan bulur.
 # Elle: Actions > "Yeni sürüm yayınla" > Run workflow > sürüm numarası (ör. 0.2.1).
+# Android APK derlenmez (Şafak 2026-12-22); android.yml elle çalıştırılabilir.
 # Gerekli gizli değerler (bu depoda Settings > Secrets and variables > Actions):
 #   TAURI_SIGNING_PRIVATE_KEY  güncelleme imza anahtarı
 #   KOD_TOKEN                  gizli kod deposunu okuyabilen erişim anahtarı
@@ -46,7 +47,7 @@ jobs:
           GOVDE="${NOTLAR:-PDR Asistanı $SURUM}"
           GOVDE="$GOVDE
 
-          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64) · Android: .apk"
+          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64)"
           ID=$(gh api -X POST repos/$SURUM_DEPOSU/releases -f tag_name="v$SURUM" -f name="PDR Asistanı $SURUM" -f body="$GOVDE" -F draft=true --jq .id)
           echo "id=$ID" >> "$GITHUB_OUTPUT"
 
@@ -94,17 +95,8 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
-  # Android APK (aynı sürüme eklenir); başarısız olsa da masaüstü sürümü yayınlanır
-  android:
-    needs: surum-ac
-    uses: ./.github/workflows/android.yml
-    with:
-      surum: ${{ inputs.surum }}
-      surum_id: ${{ needs.surum-ac.outputs.id }}
-    secrets: inherit
-
   yayinla:
-    needs: [surum-ac, masaustu, android]
+    needs: [surum-ac, masaustu]
     if: ${{ !cancelled() && needs.masaustu.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:
