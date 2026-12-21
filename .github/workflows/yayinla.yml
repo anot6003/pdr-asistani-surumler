@@ -36,18 +36,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SURUM: ${{ inputs.surum }}
-          NOTLAR: ${{ inputs.notlar }}
-          IMZA: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          KOD: ${{ secrets.KOD_TOKEN }}
         run: |
-          [ -n "$KOD" ] || { echo "::error::KOD_TOKEN gizli değeri eksik (Settings > Secrets and variables > Actions)"; exit 1; }
-          [ -n "$IMZA" ] || { echo "::error::TAURI_SIGNING_PRIVATE_KEY gizli değeri eksik"; exit 1; }
-          echo "$SURUM" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Sürüm 0.2.1 biçiminde olmalı"; exit 1; }
-          GOVDE="${NOTLAR:-PDR Asistanı $SURUM}"
-          GOVDE="$GOVDE
-
-          Windows: .exe dosyası · Mac: .dmg (Apple Silicon: aarch64, Intel: x64) · Android: .apk"
-          ID=$(gh api -X POST repos/$SURUM_DEPOSU/releases -f tag_name="v$SURUM" -f name="PDR Asistanı $SURUM" -f body="$GOVDE" -F draft=true --jq .id)
+          ID=$(gh api "repos/$SURUM_DEPOSU/releases/491440851" --jq 'select(.draft and .tag_name == "v0.2.37") | .id')
+          [ "$SURUM" = "0.2.37" ] && [ "$ID" = "491440851" ] || exit 1
           echo "id=$ID" >> "$GITHUB_OUTPUT"
 
   masaustu:
@@ -56,9 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, args: "--bundles nsis" }
-          - { os: macos-latest, args: "--target aarch64-apple-darwin --bundles app,dmg", hedef: aarch64-apple-darwin }
-          - { os: macos-latest, args: "--target x86_64-apple-darwin --bundles app,dmg", hedef: x86_64-apple-darwin }
+          - { os: macos-15-intel, args: "--target aarch64-apple-darwin --bundles app,dmg", hedef: aarch64-apple-darwin }
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -95,17 +84,8 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
-  # Android APK (aynı sürüme eklenir); başarısız olsa da masaüstü sürümü yayınlanır
-  android:
-    needs: surum-ac
-    uses: ./.github/workflows/android.yml
-    with:
-      surum: ${{ inputs.surum }}
-      surum_id: ${{ needs.surum-ac.outputs.id }}
-    secrets: inherit
-
   yayinla:
-    needs: [surum-ac, masaustu, android]
+    needs: [surum-ac, masaustu]
     if: ${{ !cancelled() && needs.masaustu.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:
