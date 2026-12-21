@@ -32,6 +32,7 @@ jobs:
         with:
           repository: anot6003/pdr-asistani-uygulama
           token: ${{ secrets.KOD_TOKEN }}
+          ref: a07b7bac5d280d1e50ad09e501378995a8f78692
           path: kod
       - uses: actions/setup-node@v4
         with: { node-version: 22 }

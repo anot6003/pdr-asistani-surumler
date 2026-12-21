@@ -1,4 +1,4 @@
-# Yeni sürüm yayınlar: gizli kod deposunu (anot6003/pdr-asistani-uygulama) alıp derler,
+# Bu dal yalnızca sürüm taslağını hazırlar: gizli kod deposunu (anot6003/pdr-asistani-uygulama) alıp derler,
 # imzalar ve bu deponun "Releases" bölümüne koyar. Açık depoda derleme ücretsizdir;
 # kod yalnızca derleme makinesine indirilir, bu depoya yazılmaz.
 # Kurulu programlar (Windows, macOS) güncellemeyi buradaki latest.json'dan bulur.
@@ -67,6 +67,7 @@ jobs:
         with:
           repository: anot6003/pdr-asistani-uygulama
           token: ${{ secrets.KOD_TOKEN }}
+          ref: a07b7bac5d280d1e50ad09e501378995a8f78692
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: dtolnay/rust-toolchain@stable
@@ -137,6 +138,3 @@ jobs:
           print(open("latest.json").read())
           PY
           gh api -X POST "https://uploads.github.com/repos/$SURUM_DEPOSU/releases/$ID/assets?name=latest.json" -H "Content-Type: application/json" --input latest.json --jq .name
-      - name: Taslağı yayınla
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh api -X PATCH repos/$SURUM_DEPOSU/releases/${{ needs.surum-ac.outputs.id }} -F draft=false -F make_latest=true
