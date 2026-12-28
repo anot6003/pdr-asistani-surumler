@@ -1,0 +1,52 @@
+# MEBBİS deneme sürümünün Windows kurulum dosyası. YAYIN YAPMAZ: sürüm, etiket veya latest.json oluşturmaz.
+# Yalnız bu dalda çalışır, ana dala birleştirilmez. Kod, gizli depodaki claude/mebbis-deneme dalından alınır.
+# Bu depo herkese açık olduğu için çıktı şifrelenir (açık anahtar: .github/mebbis-deneme-acik.pem) ve 1 gün sonra silinir.
+name: MEBBİS deneme (Windows, yayın yok)
+
+on:
+  push:
+    branches: [claude/project-thread-vkbd1v]
+    paths: [".github/workflows/mebbis-deneme.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VITE_MEBBIS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: anahtar
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: anot6003/pdr-asistani-uygulama
+          token: ${{ secrets.KOD_TOKEN }}
+          ref: claude/mebbis-deneme
+          path: kod
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+        working-directory: kod
+      - run: npx tauri build --bundles nsis --features mebbis --config src-tauri/tauri.mebbis.conf.json
+        working-directory: kod
+      - name: Çıktıyı şifrele
+        shell: bash
+        run: |
+          set -e
+          dosya=$(ls kod/src-tauri/target/release/bundle/nsis/*.exe)
+          sha256sum "$dosya" | cut -d' ' -f1
+          openssl cms -encrypt -binary -stream -aes-256-cbc -outform DER -in "$dosya" -out mebbis-deneme.cms anahtar/.github/mebbis-deneme-acik.pem
+          ls -l mebbis-deneme.cms
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mebbis-deneme-sifreli
+          path: mebbis-deneme.cms
+          retention-days: 1
+          if-no-files-found: error
