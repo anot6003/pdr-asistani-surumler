@@ -6,7 +6,7 @@ name: MEBBİS deneme (Windows, yayın yok)
 on:
   push:
     branches: [claude/project-thread-vkbd1v]
-    paths: [".github/workflows/mebbis-deneme.yml"]
+    paths: [".github/workflows/mebbis-deneme.yml", ".github/mebbis-deneme-acik.pem"]
 
 permissions:
   contents: read
