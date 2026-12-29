@@ -1,0 +1,58 @@
+# MEBBİS deneme sürümünün Mac dosyaları (Apple Silicon ve Intel). YAYIN YAPMAZ; kurallar mebbis-deneme.yml ile aynı.
+# Çıktı şifrelenir (açık anahtar: .github/mebbis-deneme-mac-acik.pem) ve 1 gün sonra silinir. Mac dosyası imzasızdır.
+name: MEBBİS deneme (Mac, yayın yok)
+
+on:
+  push:
+    branches: [claude/project-thread-vkbd1v]
+    paths: [".github/workflows/mebbis-deneme-mac.yml", ".github/mebbis-deneme-mac-acik.pem"]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        hedef: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      VITE_MEBBIS: "1"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: anahtar
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: anot6003/pdr-asistani-uygulama
+          token: ${{ secrets.KOD_TOKEN }}
+          ref: claude/mebbis-deneme
+          path: kod
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.hedef }}
+      - run: npm ci
+        working-directory: kod
+      - run: npx tauri build --target ${{ matrix.hedef }} --bundles app,dmg --features mebbis --config src-tauri/tauri.mebbis.conf.json
+        working-directory: kod
+      - name: Çıktıyı şifrele
+        run: |
+          set -e
+          cp kod/src-tauri/target/${{ matrix.hedef }}/release/bundle/dmg/*.dmg kurulum.dmg
+          shasum -a 256 kurulum.dmg | cut -d' ' -f1
+          openssl cms -encrypt -binary -stream -aes-256-cbc -outform DER -in kurulum.dmg -out ${{ matrix.hedef }}.cms anahtar/.github/mebbis-deneme-mac-acik.pem || \
+            "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -stream -aes-256-cbc -outform DER -in kurulum.dmg -out ${{ matrix.hedef }}.cms anahtar/.github/mebbis-deneme-mac-acik.pem
+          ls -l *.cms
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mebbis-deneme-${{ matrix.hedef }}
+          path: ${{ matrix.hedef }}.cms
+          retention-days: 1
+          if-no-files-found: error
