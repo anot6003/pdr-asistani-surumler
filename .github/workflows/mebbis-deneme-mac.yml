@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        hedef: [aarch64-apple-darwin, x86_64-apple-darwin]
+        hedef: [aarch64-apple-darwin] # Intel için x86_64-apple-darwin ekleyin
     runs-on: macos-latest
     timeout-minutes: 90
     env:
