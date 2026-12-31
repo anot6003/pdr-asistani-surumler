@@ -1,0 +1,63 @@
+# Yeni görünümün deneme sürümü (Windows + iki Mac). YAYIN YAPMAZ: sürüm, etiket veya latest.json oluşturmaz.
+# Yalnız bu dalda çalışır, ana dala birleştirilmez. Ayrı kimlikli "PDR Asistanı Deneme" programıdır.
+# Bu depo herkese açık olduğu için çıktı şifrelenir (açık anahtar: .github/deneme-acik.pem) ve 1 gün sonra silinir.
+name: Deneme sürümü (yayın yok)
+
+on:
+  push:
+    branches: [claude/project-thread-kodpud]
+    paths: [".github/workflows/deneme.yml", ".github/deneme-acik.pem"]
+
+permissions:
+  contents: read
+
+jobs:
+  deneme:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, ad: windows, args: "--bundles nsis" }
+          - { os: macos-latest, ad: mac-apple-silicon, args: "--target aarch64-apple-darwin --bundles app,dmg", hedef: aarch64-apple-darwin }
+          - { os: macos-latest, ad: mac-intel, args: "--target x86_64-apple-darwin --bundles app,dmg", hedef: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: anahtar
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: anot6003/pdr-asistani-uygulama
+          token: ${{ secrets.KOD_TOKEN }}
+          ref: claude/project-thread-kodpud
+          path: kod
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.hedef || '' }}
+      - run: npm ci
+        working-directory: kod
+      - run: npx tauri build ${{ matrix.args }} --config src-tauri/tauri.deneme.conf.json
+        working-directory: kod
+      - name: Çıktıyı şifrele
+        shell: bash
+        run: |
+          set -e
+          # Windows'taki openssl, adında Türkçe harf olan dosyayı açamıyor; önce düz ada kopyalanır
+          cp kod/src-tauri/target/release/bundle/nsis/*.exe kurulum 2>/dev/null || cp "kod/src-tauri/target/${{ matrix.hedef }}/release/bundle/dmg/"*.dmg kurulum
+          O=openssl; [ "$RUNNER_OS" = macOS ] && O="$(brew --prefix openssl@3)/bin/openssl"
+          "$O" dgst -sha256 kurulum
+          "$O" cms -encrypt -binary -stream -aes-256-cbc -outform DER -in kurulum -out ${{ matrix.ad }}.cms anahtar/.github/deneme-acik.pem
+          ls -l *.cms
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deneme-${{ matrix.ad }}
+          path: ${{ matrix.ad }}.cms
+          retention-days: 1
+          if-no-files-found: error
