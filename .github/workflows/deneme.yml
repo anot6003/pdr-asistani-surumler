@@ -2,7 +2,7 @@
 # Yalnız bu dalda çalışır, ana dala birleştirilmez. Ayrı kimlikli "PDR Asistanı Deneme" programıdır.
 # Bu depo herkese açık olduğu için çıktı şifrelenir (açık anahtar: .github/deneme-acik.pem) ve 1 gün sonra silinir.
 name: Deneme sürümü (yayın yok)
-# Derleme 2: küçük pencerede güneşteki saat düzeltmesi.
+# Derleme 3: deneme yedekleri ayrı klasörde.
 
 on:
   push:
@@ -44,7 +44,7 @@ jobs:
           targets: ${{ matrix.hedef || '' }}
       - run: npm ci
         working-directory: kod
-      - run: npx tauri build ${{ matrix.args }} --config src-tauri/tauri.deneme.conf.json
+      - run: npx tauri build ${{ matrix.args }} --features deneme --config src-tauri/tauri.deneme.conf.json
         working-directory: kod
       - name: Çıktıyı şifrele
         shell: bash
