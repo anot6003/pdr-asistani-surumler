@@ -2,7 +2,7 @@
 # Yalnız bu dalda çalışır, ana dala birleştirilmez. Ayrı kimlikli "PDR Asistanı Deneme" programıdır.
 # Bu depo herkese açık olduğu için çıktı şifrelenir (açık anahtar: .github/deneme-acik.pem) ve 1 gün sonra silinir.
 name: Deneme sürümü (yayın yok)
-# Derleme 3: deneme yedekleri ayrı klasörde.
+# Derleme 4: tam sayfa görüşme yazma, yeni hedef raporu, toplu düzeltmeler.
 
 on:
   push:
